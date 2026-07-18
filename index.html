@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>履歴書 実績 箇条書き チェッカー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-neutral-950 text-white min-h-screen p-4" role="main">
+
+<h1 class="text-2xl font-bold text-center mb-1 text-emerald-400">履歴書 実績 チェッカー</h1>
+<p class="text-center text-neutral-500 text-sm mb-6">箇条書きを「強い動詞・数値・成果」の3要素でスコアリング</p>
+
+<div class="max-w-2xl mx-auto space-y-4">
+
+  <!-- 入力エリア -->
+  <div class="bg-neutral-900 rounded-2xl p-5">
+    <label class="block text-sm font-bold text-neutral-300 mb-2" for="bullet-input">
+      実績の箇条書きを入力（複数行可）
+    </label>
+    <textarea id="bullet-input" rows="6"
+      class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+      placeholder="例:
+• 営業部門の売上を前年比120%に改善
+• Implemented a new CI/CD pipeline reducing deployment time by 40%
+• チームメンバー5名をリードし、期限内にプロジェクトを完了
+• 社内システムの移行を担当した"
+      aria-label="実績の箇条書きを入力"></textarea>
+    <div class="flex gap-2 mt-3">
+      <button onclick="analyze()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 font-bold py-3 rounded-xl transition" aria-label="分析する">分析する →</button>
+      <button onclick="clearAll()" class="bg-neutral-700 hover:bg-neutral-600 px-5 py-3 rounded-xl transition" aria-label="クリア">クリア</button>
+    </div>
+  </div>
+
+  <!-- サンプルボタン -->
+  <div class="flex gap-2 flex-wrap">
+    <span class="text-xs text-neutral-500 self-center">サンプル:</span>
+    <button onclick="loadSample('weak')" class="text-xs bg-neutral-800 hover:bg-neutral-700 px-3 py-1 rounded-lg transition" aria-label="弱い例を読み込む">弱い例</button>
+    <button onclick="loadSample('strong')" class="text-xs bg-neutral-800 hover:bg-neutral-700 px-3 py-1 rounded-lg transition" aria-label="強い例を読み込む">強い例</button>
+    <button onclick="loadSample('mixed')" class="text-xs bg-neutral-800 hover:bg-neutral-700 px-3 py-1 rounded-lg transition" aria-label="混合例を読み込む">混合例</button>
+  </div>
+
+  <!-- 結果エリア -->
+  <div id="results" class="space-y-4"></div>
+
+  <!-- 総合スコア -->
+  <div id="summary" class="hidden bg-neutral-900 rounded-2xl p-5">
+    <h2 class="font-bold text-neutral-300 mb-3">総合評価</h2>
+    <div id="summary-content"></div>
+  </div>
+
+  <!-- チェックリスト参考 -->
+  <div class="bg-neutral-900 rounded-2xl p-5">
+    <h2 class="font-bold text-neutral-300 mb-3">強い実績文のポイント</h2>
+    <div class="grid grid-cols-1 gap-2 text-sm">
+      <div class="flex gap-2 items-start"><span class="text-emerald-400 font-bold shrink-0">動詞</span><span class="text-neutral-400">「改善した」より「削減した/達成した/リードした/構築した」などのアクション動詞を使う</span></div>
+      <div class="flex gap-2 items-start"><span class="text-blue-400 font-bold shrink-0">数値</span><span class="text-neutral-400">%・件数・円・人数など具体的な数字で成果を示す</span></div>
+      <div class="flex gap-2 items-start"><span class="text-purple-400 font-bold shrink-0">成果</span><span class="text-neutral-400">「行動の結果どうなったか」を明示する（コスト削減・収益増・時間短縮等）</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 強い動詞リスト（日本語）
+const STRONG_VERBS_JA = [
+  // リーダーシップ
+  "リード","統括","指揮","管理","推進","牽引","主導","マネジメント","マネジ","指導","育成","コーチ",
+  // 改善・最適化
+  "改善","向上","削減","短縮","効率化","最適化","強化","刷新","革新","再構築","再設計",
+  // 達成
+  "達成","実現","完了","完成","成功","獲得","受注","受賞","表彰","選出",
+  // 構築・開発
+  "開発","構築","設計","実装","導入","展開","立ち上げ","立案","企画","創出","創設",
+  // 増加・拡大
+  "増加","拡大","倍増","拡張","スケール","成長",
+  // 分析・改善
+  "分析","評価","検証","調査","改革","再設計","標準化","自動化",
+  // コスト・収益
+  "コスト削減","売上","収益","利益","節約","生産性",
+];
+
+// 強い動詞リスト（英語）
+const STRONG_VERBS_EN = [
+  "achieved","accomplished","accelerated","advanced","analyzed","architected","automated","built",
+  "championed","coached","collaborated","consolidated","created","cut","decreased","delivered",
+  "designed","developed","directed","drove","eliminated","engineered","established","exceeded",
+  "executed","expanded","facilitated","generated","grew","implemented","improved","increased",
+  "initiated","integrated","launched","led","managed","mentored","negotiated","optimized",
+  "orchestrated","oversaw","pioneered","produced","reduced","reformed","resolved","restructured",
+  "revamped","saved","scaled","secured","simplified","spearheaded","streamlined","supervised",
+  "trained","transformed","upgraded","utilized",
+];
+
+// 数値パターン
+const NUMBER_PATTERNS = [
+  /\d+\s*%/,
+  /\d+\s*件/,
+  /\d+\s*人/,
+  /\d+\s*名/,
+  /\d+\s*倍/,
+  /\d+\s*円/,
+  /¥\s*\d+/,
+  /\$\s*\d+/,
+  /\d+\s*(万|億|千)/,
+  /\d+\s*(年|ヶ月|ヵ月|か月|週|日|時間)/,
+  /\d+\s*ポイント/,
+  /\d+\s*(pt|pts)/i,
+  /\d+\s*(k|M|B)\b/i,
+  /[0-9]+\s*x\s*faster/i,
+  /\d+\s*times/i,
+];
+
+// 成果キーワード
+const RESULT_WORDS_JA = [
+  "結果","成果","効果","実績","達成","改善","削減","向上","増加","拡大","短縮",
+  "貢献","寄与","影響","インパクト","ROI","節約","生産性","効率","品質","満足度",
+  "コスト","売上","収益","利益","市場","顧客","ユーザー","チーム","組織",
+];
+const RESULT_WORDS_EN = [
+  "result","resulted","impact","outcome","saving","savings","efficiency","productivity",
+  "revenue","profit","growth","performance","quality","satisfaction","reduction",
+  "improvement","success","benefit","value","roi","cost","customer","user","team",
+];
+
+function detectLanguage(text) {
+  const enCount = (text.match(/[a-zA-Z]/g) || []).length;
+  const jaCount = (text.match(/[　-鿿]/g) || []).length;
+  return enCount > jaCount ? 'en' : 'ja';
+}
+
+function checkStrongVerb(line) {
+  const lang = detectLanguage(line);
+  if (lang === 'en') {
+    const lower = line.toLowerCase();
+    for (const v of STRONG_VERBS_EN) {
+      if (lower.includes(v)) return { found: true, match: v, lang };
+    }
+  } else {
+    for (const v of STRONG_VERBS_JA) {
+      if (line.includes(v)) return { found: true, match: v, lang };
+    }
+  }
+  return { found: false, lang };
+}
+
+function checkNumbers(line) {
+  for (const p of NUMBER_PATTERNS) {
+    const m = line.match(p);
+    if (m) return { found: true, match: m[0] };
+  }
+  return { found: false };
+}
+
+function checkResult(line) {
+  const lang = detectLanguage(line);
+  const words = lang === 'en' ? RESULT_WORDS_EN : RESULT_WORDS_JA;
+  for (const w of words) {
+    if (line.toLowerCase().includes(w.toLowerCase())) return { found: true, match: w };
+  }
+  return { found: false };
+}
+
+function scoreLine(line) {
+  const v = checkStrongVerb(line);
+  const n = checkNumbers(line);
+  const r = checkResult(line);
+  return { verb: v, numbers: n, result: r };
+}
+
+function getImproveSuggestion(line, analysis) {
+  const suggestions = [];
+  const lang = analysis.verb.lang || 'ja';
+
+  if (!analysis.verb.found) {
+    if (lang === 'en') {
+      suggestions.push('強いアクション動詞を追加しましょう。例: "Implemented", "Led", "Reduced", "Achieved" など');
+    } else {
+      suggestions.push('強い動詞を使いましょう。例: 「実装した」→「構築した」、「担当した」→「主導した・推進した」');
+    }
+  }
+  if (!analysis.numbers.found) {
+    if (lang === 'en') {
+      suggestions.push('具体的な数値を追加しましょう。例: "by 30%", "from 5 to 2 days", "saving $50K annually"');
+    } else {
+      suggestions.push('数値で成果を具体化しましょう。例: 「売上向上」→「売上を前年比120%に向上」');
+    }
+  }
+  if (!analysis.result.found) {
+    if (lang === 'en') {
+      suggestions.push('成果・インパクトを明示しましょう。例: "resulting in...", "reducing cost by...", "improving user satisfaction"');
+    } else {
+      suggestions.push('成果を明示しましょう。例: 「システムを移行した」→「システムを移行し、処理速度を50%改善した」');
+    }
+  }
+  return suggestions;
+}
+
+function getScore(analysis) {
+  let s = 0;
+  if (analysis.verb.found) s += 4;
+  if (analysis.numbers.found) s += 3;
+  if (analysis.result.found) s += 3;
+  return s;
+}
+
+function getScoreColor(score) {
+  if (score >= 8) return 'text-emerald-400';
+  if (score >= 5) return 'text-yellow-400';
+  return 'text-red-400';
+}
+
+function renderBar(value, max, color) {
+  const pct = Math.round((value / max) * 100);
+  return `<div class="w-full bg-neutral-700 rounded-full h-2"><div class="h-2 rounded-full transition-all duration-700 ${color}" style="width:${pct}%"></div></div>`;
+}
+
+function analyze() {
+  const text = document.getElementById('bullet-input').value;
+  if (!text.trim()) return;
+
+  const lines = text.split('\n')
+    .map(l => l.replace(/^[•·\-\*\d\.]\s*/, '').trim())
+    .filter(l => l.length > 3);
+
+  if (lines.length === 0) { alert('有効な行が見つかりませんでした'); return; }
+
+  const el = document.getElementById('results');
+  el.innerHTML = '';
+
+  let totalScore = 0;
+  let verbCount = 0, numCount = 0, resCount = 0;
+
+  lines.forEach((line, idx) => {
+    const a = scoreLine(line);
+    const score = getScore(a);
+    totalScore += score;
+    if (a.verb.found) verbCount++;
+    if (a.numbers.found) numCount++;
+    if (a.result.found) resCount++;
+
+    const suggestions = getImproveSuggestion(line, a);
+    const scoreColor = getScoreColor(score);
+
+    const card = document.createElement('div');
+    card.className = 'bg-neutral-900 rounded-2xl p-4';
+    card.innerHTML = `
+      <div class="flex justify-between items-start mb-2">
+        <span class="text-xs text-neutral-500">行 ${idx + 1}</span>
+        <span class="font-bold text-lg ${scoreColor}">${score}/10点</span>
+      </div>
+      <div class="text-sm text-neutral-200 mb-3 bg-neutral-800 rounded-xl p-3 leading-relaxed">${escapeHtml(line)}</div>
+
+      <div class="grid grid-cols-3 gap-2 mb-3">
+        <div>
+          <div class="flex justify-between text-xs mb-1"><span class="text-emerald-400">💪 強い動詞</span><span class="${a.verb.found?'text-emerald-400':'text-neutral-600'}">${a.verb.found?'✓':'✗'}</span></div>
+          ${renderBar(a.verb.found?4:0,4,'bg-emerald-500')}
+          ${a.verb.found?`<div class="text-xs text-neutral-500 mt-1">"${a.verb.match}"</div>`:''}
+        </div>
+        <div>
+          <div class="flex justify-between text-xs mb-1"><span class="text-blue-400">🔢 数値</span><span class="${a.numbers.found?'text-blue-400':'text-neutral-600'}">${a.numbers.found?'✓':'✗'}</span></div>
+          ${renderBar(a.numbers.found?3:0,3,'bg-blue-500')}
+          ${a.numbers.found?`<div class="text-xs text-neutral-500 mt-1">"${a.numbers.match}"</div>`:''}
+        </div>
+        <div>
+          <div class="flex justify-between text-xs mb-1"><span class="text-purple-400">🎯 成果</span><span class="${a.result.found?'text-purple-400':'text-neutral-600'}">${a.result.found?'✓':'✗'}</span></div>
+          ${renderBar(a.result.found?3:0,3,'bg-purple-500')}
+          ${a.result.found?`<div class="text-xs text-neutral-500 mt-1">"${a.result.match}"</div>`:''}
+        </div>
+      </div>
+
+      ${suggestions.length > 0 ? `
+        <div class="bg-yellow-950 border border-yellow-800 rounded-xl p-3">
+          <div class="text-xs font-bold text-yellow-400 mb-1">改善提案</div>
+          ${suggestions.map(s => `<div class="text-xs text-yellow-300 mt-1">• ${s}</div>`).join('')}
+        </div>` : `<div class="text-xs text-emerald-400 font-bold">✅ 素晴らしい！3要素を満たしています</div>`}
+    `;
+    el.appendChild(card);
+  });
+
+  // 総合サマリ
+  const avgScore = Math.round(totalScore / lines.length);
+  const summary = document.getElementById('summary');
+  summary.classList.remove('hidden');
+  const grade = avgScore >= 8 ? 'S' : avgScore >= 6 ? 'A' : avgScore >= 4 ? 'B' : 'C';
+  const gradeColor = avgScore >= 8 ? 'text-emerald-400' : avgScore >= 6 ? 'text-yellow-400' : avgScore >= 4 ? 'text-orange-400' : 'text-red-400';
+
+  document.getElementById('summary-content').innerHTML = `
+    <div class="flex items-center gap-4 mb-4">
+      <div class="text-5xl font-extrabold ${gradeColor}">${grade}</div>
+      <div>
+        <div class="text-2xl font-bold">${avgScore}/10点 <span class="text-neutral-400 text-base">（平均）</span></div>
+        <div class="text-neutral-400 text-sm">${lines.length}行を分析</div>
+      </div>
+    </div>
+    <div class="grid grid-cols-3 gap-3 text-center text-sm">
+      <div class="bg-neutral-800 rounded-xl p-3">
+        <div class="text-emerald-400 font-bold text-xl">${verbCount}/${lines.length}</div>
+        <div class="text-neutral-400 text-xs">強い動詞</div>
+      </div>
+      <div class="bg-neutral-800 rounded-xl p-3">
+        <div class="text-blue-400 font-bold text-xl">${numCount}/${lines.length}</div>
+        <div class="text-neutral-400 text-xs">数値あり</div>
+      </div>
+      <div class="bg-neutral-800 rounded-xl p-3">
+        <div class="text-purple-400 font-bold text-xl">${resCount}/${lines.length}</div>
+        <div class="text-neutral-400 text-xs">成果あり</div>
+      </div>
+    </div>
+  `;
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function clearAll() {
+  document.getElementById('bullet-input').value = '';
+  document.getElementById('results').innerHTML = '';
+  document.getElementById('summary').classList.add('hidden');
+}
+
+const SAMPLES = {
+  weak: `社内システムの移行を担当した
+会議の資料を作成した
+新しいプロジェクトに参加した
+チームのサポートを行った`,
+  strong: `営業チーム10名をリードし、新規顧客獲得数を前年比150%に達成
+クラウド移行プロジェクトを推進し、インフラコストを年間300万円削減
+CI/CDパイプラインを構築し、デプロイ時間を4時間から30分に短縮
+顧客満足度調査を導入し、NPS スコアを32から68に向上`,
+  mixed: `営業活動を行い売上を向上させた
+Implemented a new authentication system reducing login errors by 60%
+チームのミーティングを管理した
+データ分析基盤を設計・構築し、レポート作成時間を週8時間削減`
+};
+
+function loadSample(type) {
+  document.getElementById('bullet-input').value = SAMPLES[type];
+  analyze();
+}
+</script>
+</body>
+</html>
